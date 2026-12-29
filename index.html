@@ -142,5 +142,694 @@
   const hazards = [];
   const particles = [];
   const bubbles = [];
+ const keys = { left: false, right: false, up: false, down: false };
+ function onPointer(e) {
+    const rect = canvas.getBoundingClientRect();
+    player.tx = e.clientX - rect.left;
+    player.ty = e.clientY - rect.top;
+  }
+  canvas.addEventListener('pointermove', onPointer);
+  canvas.addEventListener('pointerdown', onPointer);
 
-  const keys = { left: false, right: false, up: false
+  window.addEventListener('keydown', (e) => {
+    const k = e.key;
+    const lk = k.toLowerCase();
+    if (k === 'ArrowLeft' || lk === 'a') { keys.left = true; e.preventDefault(); }
+    else if (k === 'ArrowRight' || lk === 'd') { keys.right = true; e.preventDefault(); }
+    else if (k === 'ArrowUp' || lk === 'w') { keys.up = true; e.preventDefault(); }
+    else if (k === 'ArrowDown' || lk === 's') { keys.down = true; e.preventDefault(); }
+    else if (k === ' ') { if (state !== STATE.PLAYING) startGame(); e.preventDefault(); }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const k = e.key;
+    const lk = k.toLowerCase();
+    if (k === 'ArrowLeft' || lk === 'a') keys.left = false;
+    else if (k === 'ArrowRight' || lk === 'd') keys.right = false;
+    else if (k === 'ArrowUp' || lk === 'w') keys.up = false;
+    else if (k === 'ArrowDown' || lk === 's') keys.down = false;
+  });
+
+  startBtn.addEventListener('click', () => startGame());
+
+  function makeFood(x, y) {
+    const colors = ['#ffd166', '#ff9f68', '#ff6b9d', '#a78bfa', '#7dd3fc', '#86efac', '#f9a8d4'];
+    const color = colors[(Math.random() * colors.length) | 0];
+    const r = rand(9, 16);
+
+    if (x === undefined || y === undefined) {
+      const side = (Math.random() * 4) | 0;
+      if (side === 0) { x = -50; y = Math.random() * H; }
+      else if (side === 1) { x = W + 50; y = Math.random() * H; }
+      else if (side === 2) { x = Math.random() * W; y = -50; }
+      else { x = Math.random() * W; y = H + 50; }
+
+      const ang = Math.atan2(H / 2 - y, W / 2 - x) + (Math.random() - 0.5) * 1.0;
+      const sp = rand(45, 115);
+      return { x, y, r, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, color, wobble: Math.random() * 6.28 };
+    }
+
+    const ang = Math.random() * Math.PI * 2;
+    const sp = rand(30, 80);
+    return { x, y, r, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, color, wobble: Math.random() * 6.28 };
+  }
+
+  function makeHazard() {
+    const side = (Math.random() * 4) | 0;
+    let x, y;
+    if (side === 0) { x = -60; y = Math.random() * H; }
+    else if (side === 1) { x = W + 60; y = Math.random() * H; }
+    else if (side === 2) { x = Math.random() * W; y = -60; }
+    else { x = Math.random() * W; y = H + 60; }
+
+    const ang = Math.atan2(H / 2 - y, W / 2 - x) + (Math.random() - 0.5) * 1.0;
+    const sp = rand(55, 100);
+    return {
+      x, y,
+      r: rand(19, 28),
+      vx: Math.cos(ang) * sp,
+      vy: Math.sin(ang) * sp,
+      spin: Math.random() * 6.28,
+      age: 0
+    };
+  }
+
+  function burst(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = rand(60, 240);
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 0.6,
+        max: 0.6,
+        r: rand(2, 5),
+        color
+      });
+    }
+  }
+
+  function updateBubbles(dt) {
+    if (bubbles.length < 46 && Math.random() < dt * 5) {
+      bubbles.push({
+        x: Math.random() * W,
+        y: H + 24,
+        r: rand(3, 10),
+        sp: rand(22, 60),
+        a: rand(0.07, 0.2),
+        ph: Math.random() * 6.28
+      });
+    }
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i];
+      b.y -= b.sp * dt;
+      b.ph += dt * 1.6;
+      b.x += Math.sin(b.ph) * 12 * dt;
+      if (b.y < -30) bubbles.splice(i, 1);
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function updatePlayer(dt) {
+    const sp = 470 * (1 - player.grow / 240);
+    let dx = 0, dy = 0;
+    if (keys.left) dx -= 1;
+    if (keys.right) dx += 1;
+    if (keys.up) dy -= 1;
+    if (keys.down) dy += 1;
+
+    if (dx || dy) {
+      const len = Math.hypot(dx, dy);
+      player.tx += (dx / len) * sp * dt;
+      player.ty += (dy / len) * sp * dt;
+    }
+
+    player.tx = clamp(player.tx, 16, W - 16);
+    player.ty = clamp(player.ty, 16, H - 16);
+
+    const k = 1 - Math.exp(-9 * dt);
+    const prevX = player.x;
+    const prevY = player.y;
+    player.x += (player.tx - player.x) * k;
+    player.y += (player.ty - player.y) * k;
+
+    const vx = (player.x - prevX) / Math.max(dt, 1e-4);
+    const vy = (player.y - prevY) / Math.max(dt, 1e-4);
+    if (Math.hypot(vx, vy) > 25) {
+      player.angle = Math.atan2(vy, vx);
+    }
+
+    player.r = player.baseR + player.grow;
+    player.tail += dt * 9;
+  }
+
+  function updateFoods(dt) {
+    for (let i = foods.length - 1; i >= 0; i--) {
+      const f = foods[i];
+f.wobble += dt * 6;
+      f.x += (f.vx + Math.cos(f.wobble) * 8) * dt;
+      f.y += (f.vy + Math.sin(f.wobble * 1.3) * 8) * dt;
+      if (f.x < -140 || f.x > W + 140 || f.y < -140 || f.y > H + 140) {
+        foods.splice(i, 1);
+      }
+    }
+  }
+
+  function updateHazards(dt) {
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const h = hazards[i];
+      h.spin += dt * 2;
+      h.age += dt;
+
+      if (h.age > 20) {
+        const left = h.x;
+        const right = W - h.x;
+        const top = h.y;
+        const bottom = H - h.y;
+        const minEdge = Math.min(left, right, top, bottom);
+
+        let ox = 0, oy = 0;
+        if (minEdge === left) ox = -1;
+        else if (minEdge === right) ox = 1;
+        else if (minEdge === top) oy = -1;
+        else oy = 1;
+
+        const outSpeed = 220;
+        h.vx += ox * 520 * dt;
+        h.vy += oy * 520 * dt;
+
+        const sp = Math.hypot(h.vx, h.vy);
+        if (sp > outSpeed) {
+          h.vx = (h.vx / sp) * outSpeed;
+          h.vy = (h.vy / sp) * outSpeed;
+        }
+      } else {
+        const dx = player.x - h.x;
+        const dy = player.y - h.y;
+        const d = Math.hypot(dx, dy) || 1;
+        h.vx += (dx / d) * 42 * dt;
+        h.vy += (dy / d) * 42 * dt;
+
+        const sp = Math.hypot(h.vx, h.vy);
+        const maxSp = 115;
+        if (sp > maxSp) {
+          h.vx = (h.vx / sp) * maxSp;
+          h.vy = (h.vy / sp) * maxSp;
+        }
+      }
+
+      h.x += h.vx * dt;
+      h.y += h.vy * dt;
+
+      if (h.x < -220 || h.x > W + 220 || h.y < -220 || h.y > H + 220) {
+        hazards.splice(i, 1);
+      }
+    }
+  }
+
+  function spawnLogic(dt) {
+    foodTimer -= dt;
+    if (foodTimer <= 0 && foods.length < 45) {
+      foods.push(makeFood());
+      foodTimer = Math.max(0.16, 0.55 - elapsed * 0.007);
+    }
+
+    hazardTimer -= dt;
+    if (hazardTimer <= 0 && elapsed > 3 && hazards.length < 14) {
+      hazards.push(makeHazard());
+      hazardTimer = Math.max(0.65, 2.4 - elapsed * 0.022);
+    }
+  }
+
+  function checkCollisions() {
+    for (let i = foods.length - 1; i >= 0; i--) {
+      const f = foods[i];
+      const d = Math.hypot(f.x - player.x, f.y - player.y);
+      if (d < player.r * 0.85 + f.r * 0.65) {
+        score += 1;
+        player.grow = Math.min(50, player.grow + 1.8);
+        burst(f.x, f.y, f.color, 8);
+        foods.splice(i, 1);
+      }
+    }
+
+    if (invincible <= 0) {
+      for (let i = hazards.length - 1; i >= 0; i--) {
+        const h = hazards[i];
+        const d = Math.hypot(h.x - player.x, h.y - player.y);
+        if (d < player.r * 0.7 + h.r * 0.7) {
+          lives -= 1;
+          invincible = 1.6;
+          burst(player.x, player.y, '#ff5c7a', 18);
+          hazards.splice(i, 1);
+          updateHUD();
+          if (lives <= 0) {
+            gameOver();
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  function update(dt) {
+    updateBubbles(dt);
+    updateParticles(dt);
+
+    if (state !== STATE.PLAYING) return;
+
+    elapsed += dt;
+    if (invincible > 0) invincible -= dt;
+
+    updatePlayer(dt);
+    updateFoods(dt);
+    updateHazards(dt);
+    spawnLogic(dt);
+    checkCollisions();
+  }
+
+  function drawBackground(dt) {
+    bgTime += dt;
+
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#04203d');
+    g.addColorStop(0.5, '#0c4a80');
+    g.addColorStop(1, '#1a7fb8');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) {
+      const x = ((i + 0.5) / 5) * W + Math.sin(bgTime * 0.4 + i * 1.7) * 46;
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, 'rgba(150, 225, 255, 0.10)');
+      grad.addColorStop(0.7, 'rgba(150, 225, 255, 0.015)');
+      grad.addColorStop(1, 'rgba(150, 225, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(x - 50, 0);
+      ctx.lineTo(x + 50, 0);
+      ctx.lineTo(x + 175, H);
+      ctx.lineTo(x - 175, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBubbles() {
+    for (const b of bubbles) {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(190, 235, 255, ' + b.a + ')';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.28, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,' + (b.a * 1.6) + ')';
+      ctx.fill();
+    }
+  }
+
+  function drawFood(f) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(Math.atan2(f.vy, f.vx));
+
+    ctx.beginPath();
+    ctx.moveTo(-f.r * 0.8, 0);
+    ctx.lineTo(-f.r * 1.7, -f.r * 0.75);
+    ctx.lineTo(-f.r * 1.7, f.r * 0.75);
+    ctx.closePath();
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = f.color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, f.r * 1.1, f.r * 0.85, 0, 0, Math.PI * 2);
+    ctx.fillStyle = f.color;
+    ctx.fill();
+
+    ctx.beginPath();
+   ctx.ellipse(-f.r * 0.25, -f.r * 0.3, f.r * 0.35, f.r * 0.2, -0.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(f.r * 0.5, -f.r * 0.2, f.r * 0.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(f.r * 0.56, -f.r * 0.2, f.r * 0.1, 0, Math.PI * 2);
+    ctx.fillStyle = '#223';
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawHazard(h) {
+    const r = h.r;
+
+    ctx.save();
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.spin);
+    ctx.fillStyle = '#6d2f80';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a - 0.13) * r * 0.95, Math.sin(a - 0.13) * r * 0.95);
+      ctx.lineTo(Math.cos(a) * r * 1.45, Math.sin(a) * r * 1.45);
+      ctx.lineTo(Math.cos(a + 0.13) * r * 0.95, Math.sin(a + 0.13) * r * 0.95);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(h.x, h.y);
+
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    g.addColorStop(0, '#c77ddb');
+    g.addColorStop(1, '#7a3b8f');
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(-r * 0.32, -r * 0.15, r * 0.22, 0, Math.PI * 2);
+    ctx.arc(r * 0.32, -r * 0.15, r * 0.22, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(-r * 0.3, -r * 0.15, r * 0.1, 0, Math.PI * 2);
+    ctx.arc(r * 0.34, -r * 0.15, r * 0.1, 0, Math.PI * 2);
+    ctx.fillStyle = '#2a1030';
+    ctx.fill();
+
+    ctx.strokeStyle = '#2a1030';
+    ctx.lineWidth = Math.max(2, r * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, -r * 0.42);
+    ctx.lineTo(-r * 0.15, -r * 0.28);
+    ctx.moveTo(r * 0.55, -r * 0.42);
+    ctx.lineTo(r * 0.15, -r * 0.28);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, r * 0.35, r * 0.22, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.strokeStyle = '#2a1030';
+    ctx.lineWidth = Math.max(2, r * 0.08);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // 玩家：DeepSeek 鲸鱼图标风格
+  function drawPlayer() {
+    const r = player.r;
+    const x = player.x;
+    const y = player.y;
+
+    if (invincible > 0 && Math.floor(invincible * 12) % 2 === 0) return;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(player.angle);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(120, 210, 255, 0.65)';
+    ctx.shadowBlur = r * 0.45;
+
+    // 尾巴
+    const wag = Math.sin(player.tail) * 0.22;
+    ctx.save();
+    ctx.translate(-r * 0.85, -r * 0.05);
+    ctx.rotate(-0.3 + wag);
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-r * 0.10, -r * 0.50, -r * 0.50, -r * 0.95, -r * 0.95, -r * 0.82);
+    ctx.bezierCurveTo(-r * 0.72, -r * 0.42, -r * 0.50, -r * 0.20, -r * 0.18, 0);
+    ctx.bezierCurveTo(-r * 0.45, r * 0.20, -r * 0.70, r * 0.42, -r * 0.82, r * 0.72);
+    ctx.bezierCurveTo(-r * 0.38, r * 0.58, -r * 0.10, r * 0.36, 0, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#3f63ff';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = Math.max(2, r * 0.055);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // 背鳍
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.20, -r * 0.70);
+    ctx.quadraticCurveTo(-r * 0.02, -r * 1.32, r * 0.38, -r * 0.70);
+    ctx.closePath();
+    ctx.fillStyle = '#3f63ff';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = Math.max(2, r * 0.05);
+    ctx.stroke();
+
+    // 身体
+    const bodyGrad = ctx.createRadialGradient(
+      -r * 0.25, -r * 0.35, r * 0.15,
+      0, 0, r * 1.25
+    );
+    bodyGrad.addColorStop(0, '#9db9ff');
+    bodyGrad.addColorStop(0.45, '#4d6bff');
+    bodyGrad.addColorStop(1, '#263fd6');
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.18, r * 0.92, 0, 0, Math.PI * 2);
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = Math.max(2.5, r * 0.065);
+    ctx.stroke();
+
+    // 白色肚皮
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.18, r * 0.92, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.05, r * 0.18);
+    ctx.bezierCurveTo(-r * 0.55, r * 0.95, r * 0.50, r * 0.98, r * 1.05, r * 0.12);
+    ctx.bezierCurveTo(r * 0.55, r * 0.52, -r * 0.40, r * 0.55, -r * 1.05, r * 0.18);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.fill();
+    ctx.restore();
+
+    // 胸鳍
+    ctx.beginPath();
+    ctx.ellipse(r * 0.05, r * 0.44, r * 0.40, r * 0.19, 0.35, 0, Math.PI * 2);
+    ctx.fillStyle = '#3554e8';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = Math.max(1.5, r * 0.04);
+    ctx.stroke();
+
+    // 眼睛
+    ctx.beginPath();
+    ctx.ellipse(r * 0.55, -r * 0.25, r * 0.27, r * 0.24, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(r * 0.63, -r * 0.25, r * 0.115, 0, Math.PI * 2);
+    ctx.fillStyle = '#10246b';
+   ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(r * 0.585, -r * 0.31, r * 0.045, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    // 腮红
+    ctx.beginPath();
+    ctx.arc(r * 0.86, r * 0.12, r * 0.14, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,130,170,0.38)';
+    ctx.fill();
+
+    // 微笑
+    ctx.beginPath();
+    ctx.moveTo(r * 0.92, r * 0.05);
+    ctx.quadraticCurveTo(r * 1.05, r * 0.18, r * 1.12, r * 0.02);
+    ctx.strokeStyle = '#10246b';
+    ctx.lineWidth = Math.max(2, r * 0.06);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // 背部高光
+    ctx.beginPath();
+    ctx.arc(-r * 0.25, -r * 0.35, r * 0.55, 0.15, 0.75);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = Math.max(1.5, r * 0.04);
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function roundRect(c, x, y, w, h, rad) {
+    const r = Math.min(rad, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  // 玩家标签：不随鱼旋转，始终水平
+  function drawPlayerLabel() {
+    const text = '蓝色大肥鱼(DeepSeek)';
+    const fontSize = 13;
+    const padX = 8;
+    const padY = 5;
+
+    ctx.save();
+    ctx.font = '600 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const tw = ctx.measureText(text).width;
+    const bw = tw + padX * 2;
+    const bh = fontSize + padY * 2;
+
+    const half = bw / 2 + 8;
+    const lx = W < half * 2 ? W / 2 : clamp(player.x, half, W - half);
+
+    let ly = player.y + player.r + 20;
+    if (ly > H - 18) ly = player.y - player.r - 18;
+    ly = clamp(ly, 16, H - 16);
+
+    roundRect(ctx, lx - bw / 2, ly - bh / 2, bw, bh, bh / 2);
+    ctx.fillStyle = 'rgba(4, 34, 64, 0.62)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150, 220, 255, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#eaf7ff';
+    ctx.shadowColor = 'rgba(0, 20, 50, 0.85)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(text, lx, ly + 0.5);
+
+    ctx.restore();
+  }
+
+  function drawParticle(p) {
+    const a = Math.max(0, p.life / p.max);
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * a, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  function render(dt) {
+    drawBackground(dt);
+    drawBubbles();
+
+    for (const f of foods) drawFood(f);
+    for (const h of hazards) drawHazard(h);
+
+    drawPlayer();
+
+    for (const p of particles) drawParticle(p);
+
+    drawPlayerLabel();
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(best);
+    const full = '❤️'.repeat(Math.max(0, lives));
+    const empty = '🖤'.repeat(Math.max(0, 3 - lives));
+    livesEl.textContent = full + empty;
+  }
+
+  function startGame() {
+    state = STATE.PLAYING;
+    score = 0;
+    lives = 3;
+    elapsed = 0;
+    invincible = 1.0;
+    player.grow = 0;
+    player.r = player.baseR;
+    player.x = player.tx = W / 2;
+    player.y = player.ty = H / 2;
+    player.angle = 0;
+
+    foods.length = 0;
+    hazards.length = 0;
+    particles.length = 0;
+
+    for (let i = 0; i < 6; i++) {
+      foods.push(makeFood(rand(80, W - 80), rand(80, H - 80)));
+    }
+
+    foodTimer = 0.3;
+    hazardTimer = 2.5;
+
+    updateHUD();
+    overlay.classList.remove('show');
+  }
+
+  function gameOver() {
+    state = STATE.OVER;
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('fatfish_best', String(best)); } catch (e) {}
+    }
+    updateHUD();
+
+    panelTitle.textContent = '游戏结束';
+    panelTip.innerHTML =
+      '你吃掉了 <span class="score-big">' + score + '</span> 条小鱼<br>' +
+      '最高纪录 ' + best;
+    startBtn.textContent = '再来一局';
+    overlay.classList.add('show');
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    let dt = (now - last) / 1000;
+    last = now;
+    if (dt > 0.05) dt = 0.05;
+
+    update(dt);
+    render(dt);
+
+    requestAnimationFrame(loop);
+  }
+
+  updateHUD();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
