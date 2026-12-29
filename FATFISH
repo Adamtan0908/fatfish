@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>蓝色大肥鱼(DeepSeek) 🐋</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #04203d; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    touch-action: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  canvas { display: block; position: fixed; inset: 0; }
+
+  .hud {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 5;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 18px 22px; pointer-events: none; color: #fff;
+    text-shadow: 0 2px 10px rgba(0, 20, 40, .55);
+  }
+  .hud .num { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: 1px; }
+  .hud .label { font-size: 12px; opacity: .7; margin-top: 6px; letter-spacing: 2px; }
+  .hud .right { text-align: right; }
+  .lives { font-size: 22px; line-height: 1; letter-spacing: 2px; }
+
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(4, 26, 48, .55);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    opacity: 0; pointer-events: none; transition: opacity .25s ease;
+  }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .panel {
+    width: min(88vw, 400px);
+    padding: 34px 26px 30px;
+    border-radius: 26px;
+    background: linear-gradient(160deg, rgba(22, 92, 148, .95), rgba(10, 48, 86, .95));
+    border: 1px solid rgba(140, 220, 255, .35);
+    box-shadow: 0 24px 60px rgba(0, 12, 28, .6), inset 0 1px 0 rgba(255, 255, 255, .18);
+    text-align: center; color: #eaf7ff;
+  }
+  .panel .fish { font-size: 52px; line-height: 1; margin-bottom: 6px; }
+  .panel h1 { font-size: 24px; letter-spacing: 1px; margin-bottom: 14px; }
+  .panel p { font-size: 14px; line-height: 1.9; color: #b9dcf5; margin-bottom: 24px; }
+  .panel .score-big { font-size: 42px; font-weight: 800; color: #7dd3fc; }
+  button {
+    -webkit-appearance: none; appearance: none; border: none; cursor: pointer;
+    width: 100%; padding: 15px 0; border-radius: 16px;
+    font-size: 17px; font-weight: 700; letter-spacing: 1px;
+    color: #04243f;
+    background: linear-gradient(180deg, #9fe8ff, #4fb8ec);
+    box-shadow: 0 8px 20px rgba(80, 190, 240, .38);
+    transition: transform .12s ease, box-shadow .12s ease;
+  }
+  button:active { transform: translateY(2px) scale(.99); box-shadow: 0 4px 12px rgba(80, 190, 240, .3); }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div class="hud">
+  <div>
+    <div class="num" id="score">0</div>
+    <div class="label">分数</div>
+  </div>
+  <div class="right">
+    <div class="lives" id="lives">❤️❤️❤️</div>
+    <div class="label">最高 <span id="best">0</span></div>
+  </div>
+</div>
+
+<div class="overlay show" id="overlay">
+  <div class="panel">
+    <div class="fish">🐋</div>
+    <h1 id="panelTitle">蓝色大肥鱼(DeepSeek)</h1>
+    <p id="panelTip">移动鼠标 / 手指，或用 WASD、方向键<br>吃掉彩色小鱼，躲开紫色河豚<br>河豚 20 秒后会自动游走</p >
+    <button id="startBtn">开始游戏</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const livesEl = document.getElementById('lives');
+  const bestEl = document.getElementById('best');
+  const overlay = document.getElementById('overlay');
+  const panelTitle = document.getElementById('panelTitle');
+  const panelTip = document.getElementById('panelTip');
+  const startBtn = document.getElementById('startBtn');
+
+  let W = 0, H = 0;
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  const STATE = { READY: 0, PLAYING: 1, OVER: 2 };
+  let state = STATE.READY;
+
+  let score = 0;
+  let lives = 3;
+  let elapsed = 0;
+  let invincible = 0;
+  let foodTimer = 0;
+  let hazardTimer = 0;
+  let bgTime = 0;
+
+  let best = 0;
+  try { best = parseInt(localStorage.getItem('fatfish_best') || '0', 10) || 0; } catch (e) { best = 0; }
+
+  const player = {
+    x: 0, y: 0,
+    tx: 0, ty: 0,
+    r: 26,
+    baseR: 26,
+    grow: 0,
+    angle: 0,
+    tail: 0
+  };
+  player.x = player.tx = window.innerWidth / 2;
+  player.y = player.ty = window.innerHeight / 2;
+
+  const foods = [];
+  const hazards = [];
+  const particles = [];
+  const bubbles = [];
+
+  const keys = { left: false, right: false, up: false
